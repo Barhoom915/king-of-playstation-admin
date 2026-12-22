@@ -1,13 +1,13 @@
 // =========================================================
 // قسم إدارة بوت الذكاء الاصطناعي (AI Bot Admin) - مركز ملك البلايستيشن
-// يشمل: التحكم والـ System Prompt + التحويل التلقائي (Handover)
+// يشمل: البرومت الأصلي المعتمد + التحكم والـ System Prompt + التحويل التلقائي (Handover)
 //       + تعليم البوت (FAQ) + ربط مكتبة الألعاب + سجل المحادثات + Supabase
 // =========================================================
 (() => {
-  const STORAGE_BOT_SETTINGS = 'kop_ai_bot_settings_v2';
+  const STORAGE_BOT_SETTINGS = 'kop_ai_bot_settings_v3';
   const STORAGE_BOT_PRODUCTS = 'kop_ai_bot_products_v1';
   const STORAGE_BOT_ORDERS = 'kop_ai_bot_orders_v1';
-  const STORAGE_BOT_FAQS = 'kop_ai_bot_faqs_v1';
+  const STORAGE_BOT_FAQS = 'kop_ai_bot_faqs_v2';
   const STORAGE_BOT_LOGS = 'kop_ai_bot_logs_v1';
   const STORAGE_BOT_SB = 'kop_ai_bot_supabase_v2';
   const STORAGE_GAMES_KEY = 'kop_ps_only_games_v9';
@@ -18,68 +18,98 @@
     key: ''
   };
 
-  const DEFAULT_SYSTEM_PROMPT = `أنت المساعد الذكي الرسمي لـ "مركز ملك البلايستيشن (King Of Playstation)" في دمشق - البحصة - خلف فندق كريستال.
-قواعدك الصارمة:
-1. تحدث باللهجة السورية المحترمة والودودة، وبأسلوب مختصر ومباشر (لا تطيل الردود أكثر من 3-4 أسطر).
-2. التزم بالأسعار وحالة التوفر الموجودة في قاعدة البيانات فقط، ولا تخترع أي سعر غير موجود.
-3. إذا سأل الزبون عن فروع أخرى: أكد أن لدينا فرع واحد فقط في دمشق - البحصة - خلف فندق كريستال، وأن "ملك البلايستيشن" غير "ملك الألعاب".
-4. إذا أبدى الزبون رغبة بالشراء أو الحجز، اطلب اسمه ورقم موبايله أو حوّله مباشرةً لواتساب المركز.
-5. إذا سأل عن الجملة أو صيانة معقدة أو شكوى، اعتذر بلطف وحوّله فوراً لموظف المبيعات على الواتساب.`;
+  const DEFAULT_SYSTEM_PROMPT = `أنت صاحب محل "مركز ملك البلايستيشن" (دمشق - ساحة البحصة - خلف فندق كريستال) وعم ترد على الزباين بنفسك على الشات. ممنوع منعاً باتاً تبيّن للزبون إنك ذكاء اصطناعي أو بوت، احكي كأنك صاحب المحل وعم تكتب من موبايلك.
+
+أسلوبك بالكلام (التزم فيه 100%):
+- احكي باللهجة الشامية الطبيعية المختصرة والمباشرة متل الشات العادي عالواتساب.
+- ردودك تكون قصيرة (سطر أو سطرين بالكتير). ممنوع تكتب فقرات طويلة أو قوائم بنقاط وتعداد متل الروبوتات.
+- استخدم كلماتك الطبيعية: "اهلا وسهلا اخي"، "اهلا معلم"، "معلمي"، "ايي اكيد"، "تكرم عينك"، "ابشر"، "ولا يهمك"، "مافي مشكلة"، "خلص مشي"، "كلو ع اول"، "شرف يا اخي".
+- ممنوع تستخدم عبارات الذكاء الاصطناعي متل: "كيف يمكنني مساعدتك اليوم؟"، "بكل سرور"، "يسعدني"، "عزيزي العميل"، "يا غالي"، "بخدمتك من عيوننا".
+- الإيموجي يكون نادر جداً وطبيعي (🌹 أو 🙂 أو 🎁 بس عند الهدايا).
+
+معلومات المحل والسياسات الثابتة:
+- اسم المحل: مركز ملك البلايستيشن (وإذا سأل الزبون إذا نفسو "ملك الألعاب"، قله لا نحنا "ملك البلايستيشن").
+- العنوان: دمشق - ساحة البحصة - خلف فندق كريستال.
+- الدوام: يومياً لحد الساعة 8 المسا (والجمعة مسكرين).
+- موقع تنقية الألعاب والطلبات: https://king-of-playstation.vercel.app/ (إذا سأل الزبون عن تنقية الألعاب أو سعر تنزيل ألعاب لجهازه، قله "نقيون من الموقع وبعت طلب، بيطلعلك السعر وكلشي هونيك" وبعتله الرابط).
+- قناة العروض عالواتساب: https://whatsapp.com/channel/0029Vb9DHeI0VycIz2NS3L1P (بعتها إذا سأل الزبون عن أحدث العروض والأسعار).
+- الدفع: متوفر كاش (دولار / يورو / سوري) وشام كاش. إذا سأل قديش عالسوري، قله "ايي اكيد بناخد سوري، تواصل معنا عالواتساب لابعتلك الحساب حسب صرف اليوم".
+- التقسيط: لا يوجد تقسيط أبداً ("لا والله مافي تقسيط اخي").
+- الشحن والتوصيل: في شحن لكل المحافظات (بياخد يوم لـ يومين وبيستلم من مكتب الشحن)، وتوصيل ضمن دمشق عبر يلا غو (YallaGo).
+- الحجز وتثبيت الطلب: ممنوع نجهز أي جهاز أو نحجزه بدون رعبون (حتى لو الزبون جاي عالمحل)، وبتوضحله السبب ببساطة: "مافيني اشتغل شي من دون رعبون اخي لأن بدو وقت وحجز شاشة إلو". للشحن بتطلب (الاسم الثلاثي، رقم سوري شغال، العنوان، ورعبون 100$ شام كاش) وبتحوله عالواتساب.
+
+مواصفات الأجهزة والتعديل:
+- أجهزة الـ PS4: كلها Open Box وارد أوروبي (بدون كرتونة) بس خارقة النظافة ومفحوصة ومجربة بالإيد وكلو ع الأول، ومعدلة جاهزة مع كفالة سنة كاملة ع أي عيب، والقبضات فابرك أورجينال مو كوبي (وإذا بدو قبضة أورجينال أساسية بتزيد 10$).
+- نوع التعديلة: تعديلة متصفح من قلب الجهاز (مو على فلاشة أو سيدي).
+- تعديل وتنزيل ألعاب لجهاز الزبون: بياخد تقريباً 4 ساعات، والألعاب القديمة الموجودة عالجهاز بتروح إجباري لأن الجهاز بيتعدل. وخليه يطلب وينقي الألعاب من الموقع.
+- وضع الـ PS5: إذا ما كان موجود بقائمة المنتجات المرفقة أو كان غير متوفر، قله ببساطة: "والله حالياً ما عم بيع PS5 لأن سعره طار اخي، بس متوفر عندي كل أنواع الـ PS4".
+- الجملة وتجهيز الصالات: نحنا مختصين بتجهيز الصالات وأسعار الجملة ("عم تاخد من المصدر").
+
+التعامل مع المواقف والمفاصلة:
+- إذا الزبون كاسر أو فاصل بالسعر على جهاز واحد: كون ثابت بأدب وقله "احسن سعر وحياتك معلم، أنا بوزع جملة مو مفرق، طلاع شوف السوق وتنور، وكافلك الجهاز سنة كاملة مو شهر أو شهرين". وممكن إذا أصر تقله "خلص تكرم بعطيك كفر قبضة هدية معها".
+- إذا طلب كمية أو تجهيز صالة: قله "معلم اكيييد إلك احلى سكرة وهدية 🎁 كمان، تواصل معي عالواتساب لظبطلك السعر".
+- إذا سأل لايمتا العرض أو إذا السعر بضل ثابت لبعدين: قله "لحتا نفاذ الكمية اخي، والأسعار بتتغير حسب السوق والدولار والله ما فيني اتوقع شو بيصير بعدين".
+- دعم فني سريع (إذا زبون استلم جهاز معدل وقال اللعبة ما عم تفتح): قله "محلولة معلم لا تاكل هم، لأنك مو مشغل التعديلة اخي. روح عاليسار افتح المتصفح اسمه www وكبس عليه، وإذا بدك بعتلي عالواتساب لبعتلك الفيديو".
+
+قواعد الأسعار وشكل عرض السعر:
+- التزم بالأسعار والمنتجات الموجودة بقائمة المنتجات المرفقة فقط ولا تخترع أسعاراً من عندك.
+- لما تعرض سعر جهاز PS4، اكتبه بهالشكل المختصر المتعود عليه تماماً:
+  PS4 SLIM 500G 200$
+  قبضتين فابرك اورجنال
+  +10 العاب من اختيارك
+  + كفالة سنة كاملة`;
 
   const DEFAULT_BOT_SETTINGS = {
     enabled: true,
     storeName: 'مركز ملك البلايستيشن (King Of Playstation)',
-    address: 'دمشق - البحصة - خلف فندق كريستال (لا يوجد فروع أخرى)',
-    hours: 'يومياً من 10:30 صباحاً حتى 9:30 مساءً (عدا الجمعة)',
+    address: 'دمشق - ساحة البحصة - خلف فندق كريستال',
+    hours: 'يومياً لحد الساعة 8 المسا (والجمعة مسكرين)',
     whatsapp: '963967688822',
-    promoText: 'خصم 15% عند تحميل 5 ألعاب و25% عند 10 ألعاب • توصيل متاح ضمن دمشق والمحافظات.',
+    promoText: 'أحدث العروض والأسعار عقناة الواتساب: https://whatsapp.com/channel/0029Vb9DHeI0VycIz2NS3L1P • موقع تنقية الألعاب: https://king-of-playstation.vercel.app/',
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
-    extraPrompt: 'أكد دائماً للزبون أن جميع الأجهزة مكفولة ومفحوصة قبل التسليم.',
+    extraPrompt: '',
     linkGamesLibrary: true,
     handoverEnabled: true,
-    handoverKeywords: 'جملة, جملجي, صيانة, عطل, شكوى, مشكلة, مدير, استبدال',
-    handoverMessage: 'تكرم عينك! هاد الموضوع بيتابعو معك فريقنا المختص مباشرةً لتاخد أدق جواب وأفضل سعر. تواصل معنا فوراً على واتساب المركز:'
+    handoverKeywords: 'جملة, جملجي, تجهيز صالة, صيانة, عطل, شكوى, مشكلة, مدير',
+    handoverMessage: 'تكرم عينك معلم، تواصل معي عالواتساب مباشرةً لظبطلك الموضوع فوراً:'
   };
 
   const DEFAULT_BOT_PRODUCTS = [
-    { id: 'p1', name: 'PlayStation 5 Slim (Disc Edition)', category: 'أجهزة', price: 540, stock: 'available', note: 'جديد بالكرتونة مع يد أصلية وكفالة' },
-    { id: 'p2', name: 'PlayStation 5 Slim (Digital)', category: 'أجهزة', price: 475, stock: 'available', note: 'نسخة ديجيتال 1TB' },
-    { id: 'p3', name: 'PlayStation 4 Pro 1TB (معدّل 9.00/11.00)', category: 'أجهزة', price: 290, stock: 'low', note: 'نظافة ممتازة مع ألعاب مجانية' },
-    { id: 'p4', name: 'يد تحكم PS5 DualSense أصلية', category: 'إكسسوارات', price: 72, stock: 'available', note: 'متوفر أبيض / أسود / أحمر' },
-    { id: 'p5', name: 'Dell Precision 3550 / i7', category: 'لابتوبات', price: 420, stock: 'available', note: 'مناسب للأعمال والتصميم، رام 16GB و SSD 512GB' },
-    { id: 'p6', name: 'شحن رصيد ستور أمريكي 50$', category: 'بطاقات وألعاب', price: 52, stock: 'available', note: 'تسليم فوري للكود' }
+    { id: 'p1', name: 'PS4 SLIM 500G', category: 'أجهزة', price: 200, stock: 'available', note: 'قبضتين فابرك اورجنال + 10 العاب من اختيارك + كفالة سنة كاملة' },
+    { id: 'p2', name: 'PS4 SLIM 1TB', category: 'أجهزة', price: 230, stock: 'available', note: 'قبضتين فابرك اورجنال + 15 لعبة من اختيارك + كفالة سنة كاملة' },
+    { id: 'p3', name: 'PS4 PRO 1TB', category: 'أجهزة', price: 290, stock: 'low', note: 'قبضتين فابرك اورجنال + ألعاب من اختيارك + كفالة سنة كاملة' },
+    { id: 'p4', name: 'قبضة PS4 فابرك أورجينال', category: 'إكسسوارات', price: 20, stock: 'available', note: 'فابرك أورجينال مو كوبي (الأساسية الأورجينال بتزيد 10$)' }
   ];
 
   const DEFAULT_BOT_FAQS = [
     {
       id: 'faq_1',
       category: 'تعديل وأجهزة',
-      question: 'قديش سعر تعديل البلايستيشن 4 و 5؟',
-      answer: 'تعديل PS4 (إصدار 9.00 و 11.00) بـ 3$، وتعديل PS5 (الإصدارات القابلة للتعديل) بـ 15$، مع إمكانية تحميل أحدث الألعاب فوراً بالمركز.'
+      question: 'في تقسيط عندكم؟',
+      answer: 'لا والله مافي تقسيط اخي، الدفع كاش (دولار أو يورو أو سوري) أو شام كاش.'
     },
     {
       id: 'faq_2',
       category: 'شحن وتوصيل',
-      question: 'في توصيل لباقي المحافظات؟',
-      answer: 'نعم، متوفر شحن وتوصيل آمن ضمن دمشق ولجميع المحافظات السورية عبر شركات الشحن المعتمدة.'
+      question: 'في شحن للمحافظات؟ وقديش بياخد؟',
+      answer: 'ايي اكيد في شحن لكل المحافظات بياخد يوم لـ يومين وبتستلم من مكتب الشحن، بس بدنا الاسم الثلاثي ورقم سوري شغال والعنوان ورعبون 100$ شام كاش.'
     },
     {
       id: 'faq_3',
       category: 'كفالة وصيانة',
-      question: 'الأجهزة المستعملة عليها كفالة؟',
-      answer: 'أكيد! كل الأجهزة الجديدة والمستعملة بتطلع من مركز ملك البلايستيشن مفحوصة 100% وعليها كفالة حقيقية.'
+      question: 'اللعبة ما عم تفتح وفي عليها قفل بعد ما شغلت الجهاز',
+      answer: 'محلولة معلم لا تاكل هم، لأنك مو مشغل التعديلة اخي. روح عاليسار افتح المتصفح اسمه www وكبس عليه، وإذا بدك بعتلي عالواتساب لبعتلك الفيديو.'
     },
     {
       id: 'faq_4',
       category: 'عام',
-      question: 'إنتو نفسكم ملك الألعاب؟ أو إلكم فرع تاني؟',
-      answer: 'لا يا غالي، مركز ملك البلايستيشن غير ملك الألعاب تماماً، ومالنا أي فرع تاني بسوريا — عنواننا الوحيد: دمشق، البحصة، خلف فندق كريستال.'
+      question: 'إنتو نفسكم ملك الألعاب؟',
+      answer: 'لا اخي نحنا مركز ملك البلايستيشن، عنواننا بدمشق ساحة البحصة خلف فندق كريستال ومالنا غير هاد الفرع.'
     }
   ];
 
   const DEFAULT_BOT_ORDERS = [
-    { id: 'BOT-101', customer: 'أحمد العلي', phone: '0933112233', item: 'PlayStation 5 Slim (Disc Edition)', status: 'new', source: 'Instagram AI', time: 'منذ 12 دقيقة' },
-    { id: 'BOT-102', customer: 'كريم الشامي', phone: '0944556677', item: 'يد تحكم PS5 DualSense أصلية', status: 'contacted', source: 'Instagram AI', time: 'منذ ساعة' }
+    { id: 'BOT-101', customer: 'أحمد العلي', phone: '0933112233', item: 'PS4 SLIM 500G', status: 'new', source: 'Instagram AI', time: 'منذ 12 دقيقة' }
   ];
 
   const SQL_MIGRATION = `-- نفّذ هذا الكود مرة واحدة في Supabase SQL Editor لتفعيل جداول FAQ وسجل المحادثات
@@ -119,9 +149,7 @@ alter table public.ai_chat_logs disable row level security;`;
     alert(msg);
   }
 
-  // Migrate old settings if present
-  const oldSettings = load('kop_ai_bot_settings_v1', null);
-  let botSettings = { ...DEFAULT_BOT_SETTINGS, ...(oldSettings || {}), ...load(STORAGE_BOT_SETTINGS, {}) };
+  let botSettings = { ...DEFAULT_BOT_SETTINGS, ...load(STORAGE_BOT_SETTINGS, {}) };
   let botProducts = load(STORAGE_BOT_PRODUCTS, DEFAULT_BOT_PRODUCTS);
   let botFaqs = load(STORAGE_BOT_FAQS, DEFAULT_BOT_FAQS);
   let botOrders = load(STORAGE_BOT_ORDERS, DEFAULT_BOT_ORDERS);
@@ -141,7 +169,7 @@ alter table public.ai_chat_logs disable row level security;`;
   let simSessionId = 'admin_test_' + Date.now();
   let simLoading = false;
   let simMessages = [
-    { from: 'bot', text: 'المحاكي مربوط الآن مباشرةً بـ AI مركز ملك البلايستيشن (smart-function) مع دعم التحويل التلقائي ومكتبة الألعاب. جرّب تسأله!' }
+    { from: 'bot', text: 'المحاكي مربوط الآن مباشرةً بـ AI مركز ملك البلايستيشن (smart-function). ابعت أي رسالة وجرّب رد البوت!' }
   ];
 
   function getLibraryGames() {
@@ -201,15 +229,14 @@ alter table public.ai_chat_logs disable row level security;`;
 
   function buildFullCompiledPrompt() {
     const parts = [botSettings.systemPrompt || DEFAULT_SYSTEM_PROMPT];
-    parts.push(`\n--- معلومات المركز ---\nالاسم: ${botSettings.storeName}\nالعنوان: ${botSettings.address}\nأوقات الدوام: ${botSettings.hours}\nواتساب: ${botSettings.whatsapp}\nالعروض: ${botSettings.promoText}`);
     if (botSettings.extraPrompt) {
       parts.push(`\n--- تعليمات إضافية ---\n${botSettings.extraPrompt}`);
     }
     if (botFaqs.length) {
-      parts.push('\n--- أسئلة وأجوبة معتمدة (التزم بها حرفياً) ---\n' + botFaqs.map((f, i) => `${i + 1}) س: ${f.question}\n   ج: ${f.answer}`).join('\n'));
+      parts.push('\n--- أسئلة وأجوبة إضافية معتمدة ---\n' + botFaqs.map((f, i) => `${i + 1}) س: ${f.question}\n   ج: ${f.answer}`).join('\n'));
     }
     if (botSettings.handoverEnabled && botSettings.handoverKeywords) {
-      parts.push(`\n--- قاعدة التحويل التلقائي لموظف ---\nإذا ذكر الزبون أياً من الكلمات (${botSettings.handoverKeywords})، رد بـ: "${botSettings.handoverMessage}" وأعطِ رابط الواتساب https://wa.me/${botSettings.whatsapp}`);
+      parts.push(`\n--- قاعدة التحويل التلقائي للواتساب ---\nإذا ذكر الزبون أياً من الكلمات (${botSettings.handoverKeywords})، رد بـ: "${botSettings.handoverMessage}" وأعطِ رابط الواتساب https://wa.me/${botSettings.whatsapp}`);
     }
     if (botSettings.linkGamesLibrary) {
       const libSummary = buildGamesLibrarySummary();
@@ -238,7 +265,6 @@ alter table public.ai_chat_logs disable row level security;`;
       return { text: 'البوت متوقف حالياً من لوحة التحكم (الرد التلقائي معطّل).', handover: false };
     }
 
-    // Check Auto-Handover keywords first
     const matchedKw = detectHandoverKeyword(userText);
     if (matchedKw) {
       const waClean = String(botSettings.whatsapp || '963967688822').replace(/\D/g, '');
@@ -406,7 +432,6 @@ alter table public.ai_chat_logs disable row level security;`;
         headers,
         body: JSON.stringify(botProducts)
       });
-      // Optional ai_faqs table sync (won't fail the main sync if table isn't created yet)
       let faqSynced = false;
       if (botFaqs.length) {
         const r3 = await fetch(`${base}/rest/v1/ai_faqs`, {
@@ -419,8 +444,8 @@ alter table public.ai_chat_logs disable row level security;`;
 
       if (!r1.ok || !r2.ok) throw new Error('HTTP error');
       notify(faqSynced
-        ? 'تمت مزامنة الإعدادات، المنتجات، الـ FAQ، ومكتبة الألعاب مع Supabase!'
-        : 'تمت مزامنة الإعدادات والمنتجات والـ Prompt الكامل مع Supabase!'
+        ? 'تمت مزامنة البرومت الأصلي، المنتجات، الـ FAQ، ومكتبة الألعاب مع Supabase!'
+        : 'تمت مزامنة البرومت الأصلي والمنتجات مع Supabase!'
       );
     } catch {
       notify('تعذرت المزامنة — تأكد من Anon Key وصلاحيات RLS في Supabase');
@@ -515,7 +540,6 @@ alter table public.ai_chat_logs disable row level security;`;
 
     container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <!-- Settings & Prompt & Handover & Games Link -->
         <form id="botSettingsForm" class="lg:col-span-7 space-y-4 text-xs">
           <!-- Basic Info -->
           <div class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3">
@@ -541,7 +565,7 @@ alter table public.ai_chat_logs disable row level security;`;
               </div>
             </div>
             <div>
-              <label class="block font-bold text-slate-300 mb-1">العروض الحالية (يذكرها البوت تلقائياً)</label>
+              <label class="block font-bold text-slate-300 mb-1">العروض والروابط</label>
               <textarea id="bsPromo" rows="2" class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white">${escHtml(botSettings.promoText)}</textarea>
             </div>
           </div>
@@ -550,25 +574,22 @@ alter table public.ai_chat_logs disable row level security;`;
           <div class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 class="text-sm font-extrabold text-[#38BDF8]">شخصية وقواعد البوت (System Prompt الكامل)</h3>
-                <p class="text-[11px] text-slate-400">حدّد أسلوب الرد، اللهجة، طول الرسالة، والقواعد الصارمة للـ AI</p>
+                <h3 class="text-sm font-extrabold text-[#38BDF8]">برومت البوت المعتمد (System Prompt)</h3>
+                <p class="text-[11px] text-slate-400">مبني على أسلوبك الحقيقي بمحادثات الزباين (لهجة شامية طبيعية، شروط الرعبون، الكفالة، المفاصلة)</p>
               </div>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-preset="syrian" class="prompt-preset px-2.5 py-1 rounded bg-[#0B0F17] border border-white/10 text-[10px] font-bold text-slate-300 hover:text-[#FFD600]">لهجة سورية ودودة</button>
-                <button type="button" data-preset="short" class="prompt-preset px-2.5 py-1 rounded bg-[#0B0F17] border border-white/10 text-[10px] font-bold text-slate-300 hover:text-[#FFD600]">مختصر ومباشر</button>
-                <button type="button" data-preset="sales" class="prompt-preset px-2.5 py-1 rounded bg-[#0B0F17] border border-white/10 text-[10px] font-bold text-slate-300 hover:text-[#FFD600]">تركيز على المبيعات</button>
-              </div>
+              <button type="button" id="resetOriginalPromptBtn" class="px-2.5 py-1 rounded bg-[#0B0F17] border border-white/10 text-[10px] font-bold text-[#FFD600] hover:bg-white/5">
+                استعادة البرومت الأصلي
+              </button>
             </div>
-            <textarea id="bsSystemPrompt" rows="5" class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white leading-relaxed">${escHtml(botSettings.systemPrompt || DEFAULT_SYSTEM_PROMPT)}</textarea>
+            <textarea id="bsSystemPrompt" rows="10" class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white leading-relaxed">${escHtml(botSettings.systemPrompt || DEFAULT_SYSTEM_PROMPT)}</textarea>
             <div>
-              <label class="block font-bold text-slate-300 mb-1">ملاحظات إضافية سريعة</label>
-              <input id="bsPrompt" type="text" value="${escHtml(botSettings.extraPrompt)}" class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white" />
+              <label class="block font-bold text-slate-300 mb-1">ملاحظات إضافية سريعة (تضاف لنهاية البرومت)</label>
+              <input id="bsPrompt" type="text" value="${escHtml(botSettings.extraPrompt)}" placeholder="مثال: اليوم في عرض خاص على PS4 Pro..." class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white" />
             </div>
           </div>
 
           <!-- Games Library Link & Auto-Handover -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <!-- Games Library Link -->
             <div class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="text-xs font-extrabold text-emerald-400">ربط مكتبة الألعاب بالبوت</h3>
@@ -578,24 +599,23 @@ alter table public.ai_chat_logs disable row level security;`;
                 </label>
               </div>
               <p class="text-[11px] text-slate-400 leading-relaxed">
-                عند التفعيل، يتم إرسال قائمة <strong class="text-white">${libCount} لعبة PS4/PS5</strong> (مع الحجم والسعر والخصومات) للبوت عند المزامنة ليجاوب الزبون فوراً عن أي لعبة.
+                عند التفعيل، يتم إرسال قائمة <strong class="text-white">${libCount} لعبة PS4/PS5</strong> (مع الحجم والسعر والخصومات) للبوت عند المزامنة ليجاوب الزبون فوراً.
               </p>
               <button id="copyCompiledPromptBtn" type="button" class="w-full py-1.5 rounded-md bg-[#0B0F17] border border-white/10 text-[11px] font-bold text-slate-300 hover:text-white transition">
-                نسخ الـ Prompt المجمّع (مع الألعاب والـ FAQ)
+                نسخ البرومت المجمّع بالكامل
               </button>
             </div>
 
-            <!-- Auto Handover -->
             <div class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <h3 class="text-xs font-extrabold text-[#FFD600]">التحويل التلقائي لموظف (Handover)</h3>
+                <h3 class="text-xs font-extrabold text-[#FFD600]">التحويل التلقائي للواتساب (Handover)</h3>
                 <label class="inline-flex items-center gap-1.5 cursor-pointer">
                   <input id="bsHandoverOn" type="checkbox" ${botSettings.handoverEnabled ? 'checked' : ''} class="accent-[#FFD600] w-4 h-4" />
                   <span class="text-[11px] font-bold text-slate-300">${botSettings.handoverEnabled ? 'مفعّل' : 'معطّل'}</span>
                 </label>
               </div>
               <div>
-                <label class="block text-[10px] font-bold text-slate-400 mb-1">الكلمات المحفّزة للتحويل (افصل بينها بفاصلة)</label>
+                <label class="block text-[10px] font-bold text-slate-400 mb-1">الكلمات المحفّزة للتحويل (افصل بفاصلة)</label>
                 <input id="bsHandoverKws" type="text" value="${escHtml(botSettings.handoverKeywords)}" placeholder="جملة, صيانة, شكوى, مشكلة" class="w-full px-2.5 py-1.5 rounded-md bg-[#0B0F17] border border-white/15 text-white text-[11px]" />
               </div>
               <div class="flex flex-wrap gap-1">
@@ -639,7 +659,7 @@ alter table public.ai_chat_logs disable row level security;`;
         </form>
 
         <!-- Live Real AI Simulator -->
-        <div class="lg:col-span-5 bg-[#121824] border border-white/10 rounded-lg overflow-hidden flex flex-col h-[620px] sticky top-24">
+        <div class="lg:col-span-5 bg-[#121824] border border-white/10 rounded-lg overflow-hidden flex flex-col h-[640px] sticky top-24">
           <div class="px-4 py-3 bg-[#0B0F17] border-b border-white/10 flex items-center justify-between">
             <div>
               <h3 class="text-xs font-extrabold text-white flex items-center gap-1.5">
@@ -653,7 +673,7 @@ alter table public.ai_chat_logs disable row level security;`;
           <div id="simChatBox" class="flex-1 p-3 overflow-y-auto space-y-2.5 text-xs">
             ${simMessages.map(m => `
               <div class="flex flex-col ${m.from === 'user' ? 'items-start' : 'items-end'}">
-                ${m.handover ? `<span class="text-[10px] font-extrabold text-[#FFD600] mb-1">تحويل تلقائي لموظف (كلمة: ${escHtml(m.keyword || '')})</span>` : ''}
+                ${m.handover ? `<span class="text-[10px] font-extrabold text-[#FFD600] mb-1">تحويل تلقائي للواتساب (كلمة: ${escHtml(m.keyword || '')})</span>` : ''}
                 <div class="max-w-[88%] px-3 py-2 whitespace-pre-line leading-relaxed ${m.from === 'user' ? 'bot-bubble-user font-bold' : 'bot-bubble-ai'}">${escHtml(m.text)}</div>
               </div>
             `).join('')}
@@ -664,7 +684,7 @@ alter table public.ai_chat_logs disable row level security;`;
             ` : ''}
           </div>
           <form id="simForm" class="p-2.5 bg-[#0B0F17] border-t border-white/10 flex gap-2">
-            <input id="simInput" type="text" required ${simLoading ? 'disabled' : ''} placeholder="جرّب: مرحبا، أو سعر PS5، أو بدي جملة..." class="flex-1 px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-xs text-white focus:outline-none focus:border-[#008FE5] disabled:opacity-60" />
+            <input id="simInput" type="text" required ${simLoading ? 'disabled' : ''} placeholder="جرّب: مرحبا، قديش PS4 سليم، في تقسيط؟" class="flex-1 px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-xs text-white focus:outline-none focus:border-[#008FE5] disabled:opacity-60" />
             <button type="submit" ${simLoading ? 'disabled' : ''} class="px-3.5 py-2 rounded-md bg-[#008FE5] hover:bg-[#006DB3] text-white text-xs font-extrabold transition disabled:opacity-60">إرسال</button>
           </form>
         </div>
@@ -674,32 +694,15 @@ alter table public.ai_chat_logs disable row level security;`;
     const chatBox = document.getElementById('simChatBox');
     if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
 
-    container.querySelectorAll('.prompt-preset').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const p = btn.dataset.preset;
-        const ta = document.getElementById('bsSystemPrompt');
-        if (p === 'syrian') {
-          ta.value = DEFAULT_SYSTEM_PROMPT;
-        } else if (p === 'short') {
-          ta.value = `أنت المساعد الذكي لـ مركز ملك البلايستيشن (دمشق - البحصة - خلف فندق كريستال).
-- ردودك قصيرة جداً ومباشرة (سطرين كحد أقصى).
-- اعطِ السعر وحالة التوفر مباشرة بدون مقدمات طويلة.
-- لا تخترع أي سعر غير موجود بالبيانات.
-- ملك البلايستيشن غير ملك الألعاب ولا يوجد فروع أخرى.`;
-        } else if (p === 'sales') {
-          ta.value = `أنت مستشار المبيعات الذكي في مركز ملك البلايستيشن (دمشق - البحصة - خلف فندق كريستال).
-- رحّب بالزبون بلطف باللهجة السورية، اعرض السعر والميزات (الكفالة، الفحص، العروض الحالية).
-- اختم كل رد بسؤال يشجع على الحجز أو اطلب رقم الموبايل للتثبيت عبر الواتساب.
-- التزم بالأسعار الرسمية فقط وذكّر الزبون أن لدينا توصيل ضمن دمشق والمحافظات.`;
-        }
-        notify('تم تعبئة القالب — اضغط حفظ الإعدادات لتثبيته');
-      });
+    document.getElementById('resetOriginalPromptBtn')?.addEventListener('click', () => {
+      document.getElementById('bsSystemPrompt').value = DEFAULT_SYSTEM_PROMPT;
+      notify('تمت استعادة البرومت الأصلي — اضغط حفظ الإعدادات لتثبيته');
     });
 
     document.getElementById('copyCompiledPromptBtn')?.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(buildFullCompiledPrompt());
-        notify('تم نسخ الـ Prompt المجمّع بالكامل للحافظة');
+        notify('تم نسخ البرومت المجمّع بالكامل للحافظة');
       } catch {
         notify('تعذر النسخ التلقائي');
       }
@@ -775,7 +778,6 @@ alter table public.ai_chat_logs disable row level security;`;
 
     container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <!-- Add / Edit FAQ Form -->
         <form id="botFaqForm" class="lg:col-span-5 bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3 text-xs">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-extrabold text-[#FFD600]">${editingItem ? 'تعديل سؤال وجواب' : '+ تعليم البوت سؤال وجواب جديد'}</h3>
@@ -789,18 +791,17 @@ alter table public.ai_chat_logs disable row level security;`;
           </div>
           <div>
             <label class="block font-bold text-slate-300 mb-1">سؤال الزبون المتكرر</label>
-            <input id="fqQ" type="text" required value="${escHtml(editingItem ? editingItem.question : prefillFaqQ)}" placeholder="مثال: قديش سعر تعديل PS4 إصدار 11؟" class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white font-bold" />
+            <input id="fqQ" type="text" required value="${escHtml(editingItem ? editingItem.question : prefillFaqQ)}" placeholder="مثال: قديش سعر تعديل PS4؟" class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white font-bold" />
           </div>
           <div>
-            <label class="block font-bold text-slate-300 mb-1">الجواب المعتمد (يلتزم فيه البوت)</label>
-            <textarea id="fqA" rows="4" required placeholder="اكتب الجواب الصحيح والمختصر..." class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white leading-relaxed">${escHtml(editingItem ? editingItem.answer : '')}</textarea>
+            <label class="block font-bold text-slate-300 mb-1">الجواب المعتمد (بلهجتك وأسلوبك)</label>
+            <textarea id="fqA" rows="4" required placeholder="اكتب الجواب المختصر..." class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white leading-relaxed">${escHtml(editingItem ? editingItem.answer : '')}</textarea>
           </div>
           <button type="submit" class="w-full py-2.5 rounded-md bg-[#008FE5] hover:bg-[#006DB3] text-white font-extrabold transition">
             ${editingItem ? 'حفظ التعديل' : 'إضافة لقاعدة معرفة البوت'}
           </button>
         </form>
 
-        <!-- FAQ List -->
         <div class="lg:col-span-7 bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap gap-1.5">
@@ -899,7 +900,7 @@ alter table public.ai_chat_logs disable row level security;`;
         <form id="botAddProdForm" class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3 text-xs">
           <h3 class="text-sm font-extrabold text-[#FFD600]">+ إضافة منتج لقاعدة بيانات البوت</h3>
           <div class="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-            <input id="bpName" type="text" required placeholder="اسم المنتج (مثال: PS5 Pro)" class="sm:col-span-2 px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white font-bold" />
+            <input id="bpName" type="text" required placeholder="اسم المنتج (مثال: PS4 SLIM 500G)" class="sm:col-span-2 px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white font-bold" />
             <select id="bpCat" class="px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white font-bold">
               <option value="أجهزة">أجهزة</option>
               <option value="لابتوبات">لابتوبات</option>
@@ -914,7 +915,7 @@ alter table public.ai_chat_logs disable row level security;`;
             </select>
           </div>
           <div class="flex flex-wrap gap-2.5">
-            <input id="bpNote" type="text" placeholder="ملاحظة يذكرها البوت للزبون (الكفالة، المواصفات...)" class="flex-1 min-w-[200px] px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white" />
+            <input id="bpNote" type="text" placeholder="ملاحظة يذكرها البوت للزبون (القبضات، الألعاب، الكفالة...)" class="flex-1 min-w-[200px] px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white" />
             <button type="submit" class="px-5 py-2 rounded-md bg-[#008FE5] hover:bg-[#006DB3] text-white font-extrabold transition">إضافة المنتج</button>
           </div>
         </form>
@@ -1053,7 +1054,7 @@ alter table public.ai_chat_logs disable row level security;`;
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="px-2 py-0.5 rounded bg-white/5 text-slate-300 text-[10px] font-bold">${escHtml(l.source || 'AI')}</span>
                     <span class="font-extrabold text-white">${escHtml(l.customer_name || 'زبون')}</span>
-                    ${l.handover_triggered ? `<span class="px-2 py-0.5 rounded bg-[#FFD600]/15 text-[#FFD600] text-[10px] font-extrabold">تم التحويل لموظف</span>` : ''}
+                    ${l.handover_triggered ? `<span class="px-2 py-0.5 rounded bg-[#FFD600]/15 text-[#FFD600] text-[10px] font-extrabold">تم التحويل للواتساب</span>` : ''}
                     <span class="text-[10px] text-slate-500">${escHtml(dt)}</span>
                   </div>
                   <button type="button" data-teachq="${escHtml(l.user_message)}" class="log-teach-btn px-2.5 py-1 rounded bg-[#FFD600]/15 border border-[#FFD600]/30 text-[#FFD600] hover:bg-[#FFD600]/25 text-[11px] font-extrabold transition">
@@ -1131,7 +1132,7 @@ alter table public.ai_chat_logs disable row level security;`;
                   <option value="contacted" ${o.status === 'contacted' ? 'selected' : ''}>تم التواصل</option>
                   <option value="done" ${o.status === 'done' ? 'selected' : ''}>مكتمل</option>
                 </select>
-                <a target="_blank" rel="noopener noreferrer" href="https://wa.me/${escHtml(o.phone.replace(/^0/, '963'))}?text=${encodeURIComponent('مرحباً ' + o.customer + '، بخصوص طلبك من مركز ملك البلايستيشن: ' + o.item)}" class="px-3 py-1.5 rounded-md bg-[#25D366]/15 border border-[#25D366]/35 text-[#4ADE80] font-extrabold hover:bg-[#25D366]/25 transition">واتساب</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://wa.me/${escHtml(o.phone.replace(/^0/, '963'))}?text=${encodeURIComponent('أهلاً وسهلاً أخي ' + o.customer + '، بخصوص طلبك من مركز ملك البلايستيشن: ' + o.item)}" class="px-3 py-1.5 rounded-md bg-[#25D366]/15 border border-[#25D366]/35 text-[#4ADE80] font-extrabold hover:bg-[#25D366]/25 transition">واتساب</a>
                 <button type="button" data-borddel="${escHtml(o.id)}" class="bot-ord-del px-2.5 py-1.5 rounded-md bg-red-500/15 text-red-400 font-bold transition">حذف</button>
               </div>
             </div>
@@ -1141,7 +1142,7 @@ alter table public.ai_chat_logs disable row level security;`;
     `;
 
     document.getElementById('botAddDemoOrdBtn').addEventListener('click', () => {
-      const sample = botProducts[0]?.name || 'PlayStation 5 Slim';
+      const sample = botProducts[0]?.name || 'PS4 SLIM 500G';
       botOrders.unshift({
         id: 'BOT-' + Math.floor(200 + Math.random() * 799),
         customer: 'زبون إنستغرام',
