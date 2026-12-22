@@ -1,0 +1,120 @@
+/* =========================================================
+   لوحة أدمن شركة ملك البلايستيشن - ملف التنسيقات الرئيسي
+   ========================================================= */
+
+:root {
+  --kop-bg: #0B0F17;
+  --kop-surface: #121824;
+  --kop-surface-elevated: #182030;
+  --kop-primary: #008FE5;
+  --kop-primary-hover: #006DB3;
+  --kop-accent: #FFD600;
+  --kop-success: #10B981;
+  --kop-whatsapp: #25D366;
+  --kop-danger: #EF4444;
+  --kop-text: #F1F5F9;
+  --kop-muted: #94A3B8;
+  --kop-border: rgba(255, 255, 255, 0.1);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Cairo', sans-serif;
+  background-color: var(--kop-bg);
+  color: var(--kop-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: var(--kop-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 143, 229, 0.55);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--kop-primary);
+  outline-offset: 2px;
+}
+
+main > section:not(.hidden) {
+  animation: kopFadeIn 0.16s ease-out;
+}
+
+@keyframes kopFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main > section:not(.hidden) {
+    animation: none;
+  }
+}
+
+.bot-bubble-user {
+  background-color: var(--kop-primary);
+  color: #FFFFFF;
+  border-radius: 12px 12px 12px 2px;
+}
+
+.bot-bubble-ai {
+  background-color: var(--kop-bg);
+  border: 1px solid var(--kop-border);
+  color: #E2E8F0;
+  border-radius: 12px 12px 2px 12px;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #qrPrintArea,
+  #qrPrintArea * {
+    visibility: visible !important;
+  }
+  #qrPrintArea {
+    position: fixed !important;
+    inset: 0 !important;
+    background: #FFFFFF !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 40px !important;
+    z-index: 99999 !important;
+  }
+}
