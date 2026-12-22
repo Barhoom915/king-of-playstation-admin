@@ -1,11 +1,18 @@
 // =========================================================
 // قسم إدارة بوت الذكاء الاصطناعي (AI Bot Admin) - ملك البلايستيشن
+// مربوط مباشرةً بـ Supabase Edge Function (smart-function)
 // =========================================================
 (() => {
   const STORAGE_BOT_SETTINGS = 'kop_ai_bot_settings_v1';
   const STORAGE_BOT_PRODUCTS = 'kop_ai_bot_products_v1';
   const STORAGE_BOT_ORDERS = 'kop_ai_bot_orders_v1';
-  const STORAGE_BOT_SB = 'kop_ai_bot_supabase_v1';
+  const STORAGE_BOT_SB = 'kop_ai_bot_supabase_v2';
+
+  const DEFAULT_SB_CONFIG = {
+    url: 'https://dvwnvebrqiztaekpwwtg.supabase.co',
+    functionUrl: 'https://dvwnvebrqiztaekpwwtg.supabase.co/functions/v1/smart-function',
+    key: ''
+  };
 
   const DEFAULT_BOT_SETTINGS = {
     enabled: true,
@@ -49,13 +56,15 @@
   let botSettings = { ...DEFAULT_BOT_SETTINGS, ...load(STORAGE_BOT_SETTINGS, {}) };
   let botProducts = load(STORAGE_BOT_PRODUCTS, DEFAULT_BOT_PRODUCTS);
   let botOrders = load(STORAGE_BOT_ORDERS, DEFAULT_BOT_ORDERS);
-  let sbConfig = load(STORAGE_BOT_SB, { url: '', key: '' });
+  let sbConfig = { ...DEFAULT_SB_CONFIG, ...load(STORAGE_BOT_SB, {}) };
 
   let subTab = 'control';
   let prodSearch = '';
   let prodCat = 'الكل';
+  let simSessionId = 'admin_test_' + Date.now();
+  let simLoading = false;
   let simMessages = [
-    { from: 'bot', text: `أهلاً وسهلاً فيك بـ ${botSettings.storeName}! كيف بقدر ساعدك اليوم؟ اسألني عن أي جهاز أو سعر أو عنواننا.` }
+    { from: 'bot', text: 'المحاكي مربوط الآن مباشرةً بـ AI مركز ملك البلايستيشن (smart-function). ابعت أي رسالة وجربه!' }
   ];
 
   function updateBotBadge() {
@@ -63,41 +72,61 @@
     if (badge) badge.textContent = botOrders.filter(o => o.status === 'new').length;
   }
 
-  function generateBotReply(userText) {
+  function extractAiReply(data) {
+    if (typeof data === 'string') return data;
+    if (!data || typeof data !== 'object') return 'وصل رد فارغ من البوت.';
+    return (
+      data.reply ||
+      data.response ||
+      data.answer ||
+      data.text ||
+      data.message ||
+      data.output ||
+      data.data?.reply ||
+      data.data?.text ||
+      JSON.stringify(data, null, 2)
+    );
+  }
+
+  async function askRealAiBot(userText) {
     if (!botSettings.enabled) {
       return 'البوت متوقف حالياً من لوحة التحكم (الرد التلقائي معطّل).';
     }
-    const q = userText.toLowerCase();
-    if (/عنوان|موقع|وين|فرع|فروع|بحصة/.test(q)) {
-      return `عنواننا: ${botSettings.address}\nأوقات الدوام: ${botSettings.hours}`;
-    }
-    if (/دوام|ساعة|فاتحين|مسكرين|وقت/.test(q)) {
-      return `أوقات الدوام: ${botSettings.hours}`;
-    }
-    if (/عرض|عروض|خصم|حسم/.test(q)) {
-      return `عروضنا الحالية: ${botSettings.promoText}`;
+
+    const endpoint = (sbConfig.functionUrl || DEFAULT_SB_CONFIG.functionUrl).trim();
+    const headers = { 'Content-Type': 'application/json' };
+    if (sbConfig.key) {
+      headers['apikey'] = sbConfig.key;
+      headers['Authorization'] = `Bearer ${sbConfig.key}`;
     }
 
-    const matched = botProducts.filter(p => {
-      const nameL = p.name.toLowerCase();
-      const words = nameL.split(/\s+/).filter(w => w.length > 1);
-      return (
-        words.some(w => q.includes(w)) ||
-        ((q.includes('فايف') || q.includes('ps5') || q.includes('5')) && nameL.includes('playstation 5')) ||
-        ((q.includes('فور') || q.includes('ps4') || q.includes('4')) && nameL.includes('playstation 4')) ||
-        (q.includes('يد') && p.name.includes('يد')) ||
-        (q.includes('لابتوب') && p.category === 'لابتوبات')
-      );
-    });
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          message: userText,
+          session_id: simSessionId,
+          user_id: simSessionId,
+          source: 'admin_simulator'
+        })
+      });
 
-    if (matched.length) {
-      return matched.slice(0, 3).map(p => {
-        const st = p.stock === 'available' ? 'متوفر' : p.stock === 'low' ? 'كمية محدودة' : 'غير متوفر حالياً';
-        return `• ${p.name}: ${p.price}$ (${st})${p.note ? ' — ' + p.note : ''}`;
-      }).join('\n') + '\n\nتحب تحجز أو تستفسر عن شي تاني؟';
+      const raw = await res.text();
+      let parsed = raw;
+      try { parsed = JSON.parse(raw); } catch {}
+
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          return 'خطأ صلاحية (401/403): أدخل مفتاح Supabase Anon Key في قسم إعدادات Supabase بالأسفل، أو تأكد من تعطيل Verify JWT في دالة smart-function.';
+        }
+        return `خطأ من الخادم (${res.status}): ${extractAiReply(parsed)}`;
+      }
+
+      return extractAiReply(parsed);
+    } catch (err) {
+      return 'تعذر الاتصال بدالة smart-function على Supabase. تأكد من الإنترنت أو من تفعيل CORS داخل Edge Function.';
     }
-
-    return `أهلاً بك بـ ${botSettings.storeName}! اكتبلي اسم الجهاز أو المنتج (مثلاً: PS5 Slim، يد تحكم، لابتوب، أو العنوان) وبعطيك السعر والتوفر فوراً.`;
   }
 
   function buildExportPayload() {
@@ -108,9 +137,42 @@
     };
   }
 
+  async function pullFromSupabase() {
+    if (!sbConfig.url || !sbConfig.key) {
+      notify('أدخل مفتاح Supabase Anon Key أولاً من إعدادات Supabase بالأسفل');
+      return;
+    }
+    const base = sbConfig.url.replace(/\/+$/, '');
+    const headers = {
+      apikey: sbConfig.key,
+      Authorization: `Bearer ${sbConfig.key}`
+    };
+    try {
+      const [r1, r2] = await Promise.all([
+        fetch(`${base}/rest/v1/ai_settings?select=*&limit=1`, { headers }),
+        fetch(`${base}/rest/v1/ai_products?select=*`, { headers })
+      ]);
+      if (!r1.ok || !r2.ok) throw new Error('HTTP error');
+      const sData = await r1.json();
+      const pData = await r2.json();
+      if (Array.isArray(sData) && sData[0]) {
+        botSettings = { ...botSettings, ...sData[0] };
+        save(STORAGE_BOT_SETTINGS, botSettings);
+      }
+      if (Array.isArray(pData) && pData.length) {
+        botProducts = pData;
+        save(STORAGE_BOT_PRODUCTS, botProducts);
+      }
+      notify('تم جلب إعدادات ومنتجات البوت من Supabase بنجاح');
+      renderBotSection();
+    } catch {
+      notify('تعذر الجلب من Supabase — تأكد من Anon Key وصلاحيات الجداول');
+    }
+  }
+
   async function syncToSupabase() {
     if (!sbConfig.url || !sbConfig.key) {
-      notify('أدخل رابط Supabase ومفتاح Anon Key أولاً من إعدادات البوت');
+      notify('أدخل مفتاح Supabase Anon Key أولاً من إعدادات Supabase بالأسفل');
       return;
     }
     const base = sbConfig.url.replace(/\/+$/, '');
@@ -134,7 +196,7 @@
       if (!r1.ok || !r2.ok) throw new Error('HTTP error');
       notify('تمت المزامنة مع Supabase بنجاح');
     } catch {
-      notify('تعذرت المزامنة — تأكد من الرابط والمفتاح وصلاحيات RLS في Supabase');
+      notify('تعذرت المزامنة — تأكد من Anon Key وصلاحيات RLS في Supabase');
     }
   }
 
@@ -151,7 +213,7 @@
         <div class="bg-[#121824] border ${botSettings.enabled ? 'border-emerald-500/35' : 'border-red-500/35'} rounded-lg px-4 py-3 flex items-center justify-between gap-2">
           <div>
             <span class="block text-[11px] font-bold text-slate-400">حالة بوت الـ AI</span>
-            <span class="text-sm font-black ${botSettings.enabled ? 'text-emerald-400' : 'text-red-400'}">${botSettings.enabled ? 'شغّال ويرد تلقائياً' : 'متوقف مؤقتاً'}</span>
+            <span class="text-sm font-black ${botSettings.enabled ? 'text-emerald-400' : 'text-red-400'}">${botSettings.enabled ? 'شغّال (متصل بـ AI)' : 'متوقف مؤقتاً'}</span>
           </div>
           <button id="botToggleMaster" type="button" class="px-3 py-1.5 rounded-md text-xs font-extrabold ${botSettings.enabled ? 'bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 hover:bg-emerald-500/30'} transition">
             ${botSettings.enabled ? 'إيقاف' : 'تشغيل'}
@@ -168,21 +230,24 @@
           <span class="text-xl font-black text-[#FFD600] tabular-nums">${newOrdersCount}</span>
         </div>
 
-        <div class="bg-[#121824] border border-white/10 rounded-lg px-3 py-2.5 flex items-center justify-between gap-2">
-          <button id="botExportJsonBtn" type="button" class="flex-1 py-2 px-2.5 rounded-md bg-[#008FE5] hover:bg-[#006DB3] text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition">
-            <i data-lucide="download" class="w-3.5 h-3.5"></i>
-            <span>تصدير JSON</span>
+        <div class="bg-[#121824] border border-white/10 rounded-lg px-3 py-2.5 flex items-center justify-between gap-1.5">
+          <button id="botPullSbBtn" type="button" class="flex-1 py-2 px-2 rounded-md bg-[#182030] hover:bg-[#1E283B] border border-white/10 text-slate-200 text-[11px] font-extrabold flex items-center justify-center gap-1 transition" title="جلب البيانات من Supabase">
+            <i data-lucide="cloud-download" class="w-3.5 h-3.5"></i>
+            <span>جلب</span>
           </button>
-          <button id="botSyncSbBtn" type="button" class="flex-1 py-2 px-2.5 rounded-md bg-[#182030] hover:bg-[#1E283B] border border-white/10 text-[#FFD600] text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition">
+          <button id="botSyncSbBtn" type="button" class="flex-1 py-2 px-2 rounded-md bg-[#008FE5] hover:bg-[#006DB3] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 transition" title="حفظ ومزامنة مع Supabase">
             <i data-lucide="database" class="w-3.5 h-3.5"></i>
             <span>مزامنة</span>
+          </button>
+          <button id="botExportJsonBtn" type="button" class="py-2 px-2.5 rounded-md bg-[#182030] hover:bg-[#1E283B] border border-white/10 text-[#FFD600] text-[11px] font-extrabold flex items-center justify-center transition" title="تصدير JSON">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
           </button>
         </div>
       </div>
 
       <div class="bg-[#121824] border border-white/10 rounded-lg p-2 flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap gap-1.5">
-          <button type="button" data-botsub="control" class="bot-sub-btn px-3.5 py-1.5 rounded-md text-xs font-extrabold transition ${subTab === 'control' ? 'bg-[#008FE5] text-white' : 'bg-[#0B0F17] text-slate-300 border border-white/10 hover:text-white'}">التحكم بالبوت والمحاكي</button>
+          <button type="button" data-botsub="control" class="bot-sub-btn px-3.5 py-1.5 rounded-md text-xs font-extrabold transition ${subTab === 'control' ? 'bg-[#008FE5] text-white' : 'bg-[#0B0F17] text-slate-300 border border-white/10 hover:text-white'}">التحكم بالبوت والمحاكي المباشر</button>
           <button type="button" data-botsub="products" class="bot-sub-btn px-3.5 py-1.5 rounded-md text-xs font-extrabold transition ${subTab === 'products' ? 'bg-[#008FE5] text-white' : 'bg-[#0B0F17] text-slate-300 border border-white/10 hover:text-white'}">منتجات وأسعار البوت (${botProducts.length})</button>
           <button type="button" data-botsub="orders" class="bot-sub-btn px-3.5 py-1.5 rounded-md text-xs font-extrabold transition ${subTab === 'orders' ? 'bg-[#008FE5] text-white' : 'bg-[#0B0F17] text-slate-300 border border-white/10 hover:text-white'}">طلبات البوت (${botOrders.length})</button>
         </div>
@@ -236,37 +301,57 @@
             <textarea id="bsPrompt" rows="2" class="w-full px-3 py-2 rounded-md bg-[#0B0F17] border border-white/15 text-white">${escHtml(botSettings.extraPrompt)}</textarea>
           </div>
 
-          <details class="bg-[#0B0F17] border border-white/10 rounded-md p-3">
-            <summary class="cursor-pointer font-extrabold text-slate-300">إعدادات الربط المباشر مع Supabase (اختياري)</summary>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
-              <input id="sbUrlInput" type="url" dir="ltr" placeholder="https://xxxx.supabase.co" value="${escHtml(sbConfig.url)}" class="px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-white text-xs" />
-              <input id="sbKeyInput" type="password" dir="ltr" placeholder="Supabase Anon Key" value="${escHtml(sbConfig.key)}" class="px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-white text-xs" />
+          <details class="bg-[#0B0F17] border border-white/10 rounded-md p-3" open>
+            <summary class="cursor-pointer font-extrabold text-emerald-400">إعدادات الربط المباشر مع Supabase و smart-function</summary>
+            <div class="space-y-2.5 mt-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-400 mb-1">رابط دالة الـ AI (Edge Function)</label>
+                <input id="sbFnInput" type="url" dir="ltr" value="${escHtml(sbConfig.functionUrl)}" class="w-full px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-white text-xs" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold text-slate-400 mb-1">رابط مشروع Supabase</label>
+                  <input id="sbUrlInput" type="url" dir="ltr" value="${escHtml(sbConfig.url)}" class="w-full px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-slate-400 mb-1">Supabase Anon Key</label>
+                  <input id="sbKeyInput" type="password" dir="ltr" placeholder="eyJhbGci..." value="${escHtml(sbConfig.key)}" class="w-full px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-white text-xs" />
+                </div>
+              </div>
             </div>
           </details>
 
           <button type="submit" class="w-full py-2.5 rounded-md bg-[#FFD600] hover:bg-yellow-300 text-[#0B0F17] font-extrabold text-xs transition">
-            حفظ إعدادات البوت
+            حفظ الإعدادات
           </button>
         </form>
 
-        <div class="lg:col-span-5 bg-[#121824] border border-white/10 rounded-lg overflow-hidden flex flex-col h-[475px]">
+        <div class="lg:col-span-5 bg-[#121824] border border-white/10 rounded-lg overflow-hidden flex flex-col h-[535px]">
           <div class="px-4 py-3 bg-[#0B0F17] border-b border-white/10 flex items-center justify-between">
             <div>
-              <h3 class="text-xs font-extrabold text-white">محاكي ردود البوت المباشر (Live Simulator)</h3>
-              <p class="text-[10px] text-slate-400">جرّب تسأل البوت بعد أي تعديل عالأسعار أو العنوان</p>
+              <h3 class="text-xs font-extrabold text-white flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+                <span>تجربة الـ AI الحقيقي (smart-function)</span>
+              </h3>
+              <p class="text-[10px] text-slate-400">متصل مباشرةً بالبوت الذي درّبته على Supabase</p>
             </div>
-            <button id="simResetBtn" type="button" class="text-[11px] font-bold text-slate-400 hover:text-white">مسح</button>
+            <button id="simResetBtn" type="button" class="text-[11px] font-bold text-slate-400 hover:text-white">محادثة جديدة</button>
           </div>
           <div id="simChatBox" class="flex-1 p-3 overflow-y-auto space-y-2.5 text-xs">
             ${simMessages.map(m => `
               <div class="flex ${m.from === 'user' ? 'justify-start' : 'justify-end'}">
-                <div class="max-w-[85%] px-3 py-2 whitespace-pre-line leading-relaxed ${m.from === 'user' ? 'bot-bubble-user font-bold' : 'bot-bubble-ai'}">${escHtml(m.text)}</div>
+                <div class="max-w-[88%] px-3 py-2 whitespace-pre-line leading-relaxed ${m.from === 'user' ? 'bot-bubble-user font-bold' : 'bot-bubble-ai'}">${escHtml(m.text)}</div>
               </div>
             `).join('')}
+            ${simLoading ? `
+              <div class="flex justify-end">
+                <div class="px-3 py-2 bot-bubble-ai text-slate-400 italic">جاري الرد من الـ AI...</div>
+              </div>
+            ` : ''}
           </div>
           <form id="simForm" class="p-2.5 bg-[#0B0F17] border-t border-white/10 flex gap-2">
-            <input id="simInput" type="text" required placeholder="مثال: قديش سعر PS5 Slim؟ أو وين عنوانكم؟" class="flex-1 px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-xs text-white focus:outline-none focus:border-[#008FE5]" />
-            <button type="submit" class="px-3.5 py-2 rounded-md bg-[#008FE5] hover:bg-[#006DB3] text-white text-xs font-extrabold transition">إرسال</button>
+            <input id="simInput" type="text" required ${simLoading ? 'disabled' : ''} placeholder="اكتب رسالتك وجرّب رد الـ AI الحقيقي..." class="flex-1 px-3 py-2 rounded-md bg-[#121824] border border-white/15 text-xs text-white focus:outline-none focus:border-[#008FE5] disabled:opacity-60" />
+            <button type="submit" ${simLoading ? 'disabled' : ''} class="px-3.5 py-2 rounded-md bg-[#008FE5] hover:bg-[#006DB3] text-white text-xs font-extrabold transition disabled:opacity-60">إرسال</button>
           </form>
         </div>
       </div>
@@ -284,28 +369,37 @@
       botSettings.promoText = document.getElementById('bsPromo').value.trim();
       botSettings.extraPrompt = document.getElementById('bsPrompt').value.trim();
       sbConfig = {
-        url: document.getElementById('sbUrlInput').value.trim(),
+        url: document.getElementById('sbUrlInput').value.trim() || DEFAULT_SB_CONFIG.url,
+        functionUrl: document.getElementById('sbFnInput').value.trim() || DEFAULT_SB_CONFIG.functionUrl,
         key: document.getElementById('sbKeyInput').value.trim()
       };
       save(STORAGE_BOT_SETTINGS, botSettings);
       save(STORAGE_BOT_SB, sbConfig);
-      notify('تم حفظ إعدادات البوت');
+      notify('تم حفظ إعدادات البوت والربط');
       renderBotSection();
     });
 
-    document.getElementById('simForm').addEventListener('submit', (e) => {
+    document.getElementById('simForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (simLoading) return;
       const inp = document.getElementById('simInput');
       const txt = inp.value.trim();
       if (!txt) return;
       simMessages.push({ from: 'user', text: txt });
-      simMessages.push({ from: 'bot', text: generateBotReply(txt) });
       inp.value = '';
+      simLoading = true;
       renderBotSection();
+
+      const reply = await askRealAiBot(txt);
+      simMessages.push({ from: 'bot', text: reply });
+      simLoading = false;
+      renderBotSection();
+      document.getElementById('simInput')?.focus();
     });
 
     document.getElementById('simResetBtn').addEventListener('click', () => {
-      simMessages = [{ from: 'bot', text: `أهلاً بك بـ ${botSettings.storeName}! اسألني عن أي منتج أو سعر.` }];
+      simSessionId = 'admin_test_' + Date.now();
+      simMessages = [{ from: 'bot', text: 'تم بدء محادثة جديدة مع الـ AI. ابعت أي رسالة للتجربة!' }];
       renderBotSection();
     });
   }
@@ -314,7 +408,7 @@
     const cats = ['الكل', 'أجهزة', 'لابتوبات', 'إكسسوارات', 'بطاقات وألعاب'];
     const filtered = botProducts.filter(p => {
       const okCat = prodCat === 'الكل' || p.category === prodCat;
-      const okQ = !prodSearch || p.name.toLowerCase().includes(prodSearch.toLowerCase()) || (p.note || '').toLowerCase().includes(prodSearch.toLowerCase());
+      const okQ = !prodSearch || (p.name || '').toLowerCase().includes(prodSearch.toLowerCase()) || (p.note || '').toLowerCase().includes(prodSearch.toLowerCase());
       return okCat && okQ;
     });
 
@@ -357,7 +451,7 @@
                 <div class="min-w-[200px] flex-1">
                   <div class="flex items-center gap-2">
                     <span class="font-extrabold text-white">${escHtml(p.name)}</span>
-                    <span class="px-2 py-0.5 rounded bg-white/5 text-[10px] font-bold text-slate-300">${escHtml(p.category)}</span>
+                    <span class="px-2 py-0.5 rounded bg-white/5 text-[10px] font-bold text-slate-300">${escHtml(p.category || 'عام')}</span>
                   </div>
                   <p class="text-[11px] text-slate-400 mt-0.5">${escHtml(p.note || 'بدون ملاحظات')}</p>
                 </div>
@@ -391,7 +485,7 @@
         note: document.getElementById('bpNote').value.trim()
       });
       save(STORAGE_BOT_PRODUCTS, botProducts);
-      notify('تمت إضافة المنتج لقائمة البوت');
+      notify('تمت إضافة المنتج — اضغط "مزامنة" لحفظه في Supabase');
       renderBotSection();
     });
 
@@ -409,7 +503,7 @@
 
     container.querySelectorAll('.bp-price-inp').forEach(inp => {
       inp.addEventListener('change', () => {
-        const item = botProducts.find(x => x.id === inp.dataset.bpprice);
+        const item = botProducts.find(x => String(x.id) === String(inp.dataset.bpprice));
         if (item) {
           item.price = Number(inp.value) || 0;
           save(STORAGE_BOT_PRODUCTS, botProducts);
@@ -420,7 +514,7 @@
 
     container.querySelectorAll('.bp-stock-sel').forEach(sel => {
       sel.addEventListener('change', () => {
-        const item = botProducts.find(x => x.id === sel.dataset.bpstock);
+        const item = botProducts.find(x => String(x.id) === String(sel.dataset.bpstock));
         if (item) {
           item.stock = sel.value;
           save(STORAGE_BOT_PRODUCTS, botProducts);
@@ -432,7 +526,7 @@
 
     container.querySelectorAll('.bp-del-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        botProducts = botProducts.filter(x => x.id !== btn.dataset.bpdel);
+        botProducts = botProducts.filter(x => String(x.id) !== String(btn.dataset.bpdel));
         save(STORAGE_BOT_PRODUCTS, botProducts);
         notify('تم حذف المنتج');
         renderBotSection();
@@ -543,6 +637,7 @@
       }
     });
 
+    document.getElementById('botPullSbBtn')?.addEventListener('click', pullFromSupabase);
     document.getElementById('botSyncSbBtn')?.addEventListener('click', syncToSupabase);
   }
 
