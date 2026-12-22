@@ -393,7 +393,7 @@ PS4 SLIM 500G 195$
     bannedPhrases: 'كيف يمكنني مساعدتك اليوم, بكل سرور, يسعدني, عزيزي العميل, يا غالي, بخدمتك من عيوننا, روق, حاج تفاصلني',
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     extraPrompt: '',
-    aiModel: 'gemini-2.5-flash-lite',
+    aiModel: 'gemini-3.5-flash-lite',
     disableThinking: true,
     maxOutputTokens: 180,
     historyLimit: 6,
@@ -1088,9 +1088,10 @@ alter table public.ai_paused_users disable row level security;`;
                 <div class="col-span-2">
                   <label class="block text-[10px] font-bold text-slate-400 mb-1">موديل الـ AI</label>
                   <select id="bsAiModel" class="w-full px-2.5 py-1.5 rounded-md bg-[#0B0F17] border border-white/15 text-white font-bold">
-                    <option value="gemini-2.5-flash-lite" ${botSettings.aiModel === 'gemini-2.5-flash-lite' ? 'selected' : ''}>gemini-2.5-flash-lite (الأسرع)</option>
-                    <option value="gemini-2.5-flash" ${botSettings.aiModel === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (متوازن)</option>
-                    <option value="gemini-2.0-flash" ${botSettings.aiModel === 'gemini-2.0-flash' ? 'selected' : ''}>gemini-2.0-flash</option>
+                    <option value="gemini-3.5-flash-lite" ${botSettings.aiModel === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (الأسرع والمعتمد)</option>
+                    <option value="gemini-3.5-flash" ${botSettings.aiModel === 'gemini-3.5-flash' ? 'selected' : ''}>gemini-3.5-flash (متوازن)</option>
+                    <option value="gemini-2.5-flash-lite" ${botSettings.aiModel === 'gemini-2.5-flash-lite' ? 'selected' : ''}>gemini-2.5-flash-lite (احتياطي)</option>
+                    <option value="gemini-2.0-flash" ${botSettings.aiModel === 'gemini-2.0-flash' ? 'selected' : ''}>gemini-2.0-flash (احتياطي)</option>
                   </select>
                 </div>
                 <div><label class="block text-[10px] font-bold text-slate-400 mb-1">طول التوكنز</label><input id="bsMaxTokens" type="number" min="80" max="600" value="${escHtml(botSettings.maxOutputTokens)}" class="w-full px-2.5 py-1.5 rounded-md bg-[#0B0F17] border border-white/15 text-white tabular-nums" /></div>
