@@ -1,6 +1,6 @@
 // =========================================================
 // قسم إدارة بوت الذكاء الاصطناعي (AI Bot Admin) - مركز ملك البلايستيشن
-// النسخة الشاملة v8 (محمّلة بالـ 8 نشرات الرسمية = 165 منتج + 20 محادثة واتساب حقيقية)
+// النسخة الشاملة v8.1 (محمّلة بالـ 8 نشرات الرسمية = 165 منتج + 20 محادثة واتساب حقيقية)
 // الأقسام: كونسول وبلايستيشن • غيمينغ و VR وقبضات • لابتوبات جديد • لابتوبات مستعمل
 //          ديسكتوب و All-in-One • شاشات • طابعات ومستلزمات • أنظمة POS وباركود
 //          مكانس ذكية وروبوتات • معدات تصوير وراوترات • إكسسوارات ومنوعات
@@ -542,6 +542,9 @@ alter table public.ai_paused_users disable row level security;`;
   let prefillFaqQ = '';
   let logSearch = '';
   let logSourceFilter = 'الكل';
+  let logViewMode = 'threads';
+  let activeThreadId = '';
+  let lastPullTs = 0;
   let logAutoTimer = null;
   let knownUrgentIds = new Set(botLogs.filter(l => (l.needs_human || l.handover_triggered) && !l.acknowledged).map(l => String(l.id)));
 
@@ -659,7 +662,7 @@ alter table public.ai_paused_users disable row level security;`;
     } catch {}
   }
 
-  function recordLocalLog(userMessage, botReply, source = 'المحاكي', needsHuman = false) {
+  function recordLocalLog(userMessage, botReply, source = 'المحاكي', needsHuman = false, serverLogged = false, aiLabel = '') {
     const cleanReply = String(botReply || '').replace(/\[NEEDS_HUMAN\]/g, '').trim();
     const item = {
       id: 'log_' + Date.now(),
@@ -670,15 +673,19 @@ alter table public.ai_paused_users disable row level security;`;
       bot_reply: cleanReply,
       handover_triggered: needsHuman,
       needs_human: needsHuman,
+      ai_label: aiLabel || (needsHuman ? 'تدخل يدوي' : 'رد AI'),
       acknowledged: false,
-      created_at: new Date().toISOString()
+      created_at: new Date().toISOString(),
+      _serverLogged: serverLogged
     };
     botLogs.unshift(item);
-    if (botLogs.length > 200) botLogs = botLogs.slice(0, 200);
+    if (botLogs.length > 250) botLogs = botLogs.slice(0, 250);
     save(STORAGE_BOT_LOGS, botLogs);
     if (needsHuman) {
       playAlertChime();
-      sendMobileAlert('زبون بحاجة تدخلك - ملك البلايستيشن', `${item.source}: ${userMessage}`);
+      if (!serverLogged) {
+        sendMobileAlert('زبون بحاجة تدخلك - ملك البلايستيشن', `${item.source}: ${userMessage}`);
+      }
     }
     return cleanReply;
   }
@@ -720,8 +727,14 @@ alter table public.ai_paused_users disable row level security;`;
       }
       const rawReply = extractAiReply(parsed);
       const flagged = rawReply.includes('[NEEDS_HUMAN]') || Boolean(parsed?.needs_human);
-      const clean = recordLocalLog(userText, rawReply, simSource, flagged);
-      return { text: clean, handover: flagged, ms };
+      const clean = recordLocalLog(userText, rawReply, simSource, flagged, Boolean(parsed?.logged), parsed?.ai_label || '');
+      return {
+        text: clean,
+        handover: flagged,
+        ms,
+        productsSent: typeof parsed?.products_sent === 'number' ? parsed.products_sent : null,
+        aiLabel: parsed?.ai_label || (flagged ? 'تدخل يدوي' : 'رد AI')
+      };
     } catch {
       return { text: 'تعذر الاتصال بدالة smart-function. تحقق من الإنترنت وإعدادات CORS.', handover: false, ms: Math.round(performance.now() - t0) };
     }
@@ -771,6 +784,7 @@ alter table public.ai_paused_users disable row level security;`;
       if (!silent) notify('أدخل مفتاح Supabase Anon Key أولاً من إعدادات Supabase');
       return;
     }
+    lastPullTs = Date.now();
     const base = sbConfig.url.replace(/\/+$/, '');
     const headers = { apikey: sbConfig.key, Authorization: `Bearer ${sbConfig.key}` };
     try {
@@ -805,14 +819,16 @@ alter table public.ai_paused_users disable row level security;`;
       if (r4 && r4.ok) {
         const lData = await r4.json();
         if (Array.isArray(lData) && lData.length) {
-          const map = new Map(botLogs.map(x => [String(x.id), x]));
+          // Drop temporary local _serverLogged items replaced by real DB rows
+          const keptLocal = botLogs.filter(x => !(String(x.id).startsWith('log_') && x._serverLogged));
+          const map = new Map(keptLocal.map(x => [String(x.id), x]));
           let newUrgent = 0;
           lData.forEach(x => {
             const id = String(x.id);
             map.set(id, { ...map.get(id), ...x });
             if ((x.needs_human || x.handover_triggered) && !x.acknowledged && !knownUrgentIds.has(id)) { knownUrgentIds.add(id); newUrgent++; }
           });
-          botLogs = Array.from(map.values()).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0, 200);
+          botLogs = Array.from(map.values()).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0, 250);
           save(STORAGE_BOT_LOGS, botLogs);
           if (newUrgent > 0) { playAlertChime(); notify(`تنبيه: ${newUrgent} رسالة بحاجة تدخلك!`); }
           pulled.push('سجل المحادثات');
@@ -873,8 +889,16 @@ alter table public.ai_paused_users disable row level security;`;
         notify(`خطأ مزامنة (${!r1.ok ? r1.status : r2.status}): ${errTxt.slice(0, 120)}`);
         return;
       }
+      // Flush smart-function in-memory cache immediately
+      const fnUrl = (sbConfig.functionUrl || DEFAULT_SB_CONFIG.functionUrl).trim();
+      fetch(fnUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: sbConfig.key, Authorization: `Bearer ${sbConfig.key}` },
+        body: JSON.stringify({ action: 'clear_cache' })
+      }).catch(() => {});
+
       notify(faqSynced
-        ? `تمت مزامنة ${cleanProducts.length} منتج + البرومت + الأمثلة + الـ FAQ مع Supabase!`
+        ? `تمت مزامنة ${cleanProducts.length} منتج + البرومت + الأمثلة + الـ FAQ مع Supabase وتحديث كاش البوت!`
         : `تمت مزامنة ${cleanProducts.length} منتج + البرومت + الأمثلة مع Supabase! (نفّذ كود SQL لمزامنة ai_faqs)`
       );
     } catch {
@@ -1134,7 +1158,7 @@ alter table public.ai_paused_users disable row level security;`;
               <div class="flex flex-col ${m.from === 'user' ? 'items-start' : 'items-end'}">
                 ${m.handover ? `<span class="text-[10px] font-extrabold text-red-400 mb-1">🚨 تنبيه تدخل المالك (${escHtml(m.keyword || 'NEEDS_HUMAN')})</span>` : ''}
                 <div class="max-w-[88%] px-3 py-2 whitespace-pre-line leading-relaxed ${m.from === 'user' ? 'bot-bubble-user font-bold' : 'bot-bubble-ai'}">${escHtml(m.text)}</div>
-                ${m.ms ? `<span class="text-[9px] text-slate-500 mt-0.5 tabular-nums">${(m.ms / 1000).toFixed(2)} ثانية</span>` : ''}
+                ${m.ms ? `<span class="text-[9px] text-slate-500 mt-0.5 tabular-nums">${(m.ms / 1000).toFixed(2)} ثانية${m.productsSent !== null && m.productsSent !== undefined ? ` • ${m.productsSent} منتج` : ''}${m.aiLabel ? ` • ${escHtml(m.aiLabel)}` : ''}</span>` : ''}
               </div>
             `).join('')}
             ${simLoading ? `<div class="flex justify-end"><div class="px-3 py-2 bot-bubble-ai text-slate-400 italic">جاري الرد...</div></div>` : ''}
@@ -1230,7 +1254,7 @@ alter table public.ai_paused_users disable row level security;`;
       simMessages.push({ from: 'user', text: txt });
       inp.value = ''; simLoading = true; renderBotSection();
       const res = await askRealAiBot(txt);
-      simMessages.push({ from: 'bot', text: res.text, handover: res.handover, keyword: res.keyword, ms: res.ms });
+      simMessages.push({ from: 'bot', text: res.text, handover: res.handover, keyword: res.keyword, ms: res.ms, productsSent: res.productsSent, aiLabel: res.aiLabel });
       simLoading = false; renderBotSection();
       document.getElementById('simInput')?.focus();
     });
@@ -1444,31 +1468,174 @@ alter table public.ai_paused_users disable row level security;`;
     }));
   }
 
+  function sourceBadgeClass(src) {
+    const s = String(src || '');
+    if (s.includes('WhatsApp')) return 'bg-[#25D366]/15 text-[#4ADE80] border border-[#25D366]/30';
+    if (s.includes('Instagram')) return 'bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30';
+    if (s.includes('Facebook')) return 'bg-blue-500/15 text-blue-300 border border-blue-500/30';
+    return 'bg-white/5 text-slate-300 border border-white/10';
+  }
+
+  async function acknowledgeSession(sessionId = '') {
+    botLogs.forEach(l => {
+      if ((l.needs_human || l.handover_triggered) && (!sessionId || String(l.session_id || '') === String(sessionId))) {
+        l.acknowledged = true;
+      }
+    });
+    save(STORAGE_BOT_LOGS, botLogs);
+    if (sbConfig.url && sbConfig.key) {
+      const base = sbConfig.url.replace(/\/+$/, '');
+      const filter = sessionId
+        ? `session_id=eq.${encodeURIComponent(sessionId)}&needs_human=eq.true`
+        : 'needs_human=eq.true&acknowledged=eq.false';
+      fetch(`${base}/rest/v1/ai_chat_logs?${filter}`, {
+        method: 'PATCH',
+        headers: { apikey: sbConfig.key, Authorization: `Bearer ${sbConfig.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acknowledged: true })
+      }).catch(() => {});
+    }
+  }
+
   function renderLogsSubTab(container) {
-    const sources = ['الكل', 'Instagram AI', 'WhatsApp AI', 'Facebook AI', 'المحاكي', 'بحاجة تدخلك'];
+    const sources = ['الكل', 'WhatsApp AI', 'Instagram AI', 'Facebook AI', 'المحاكي', 'بحاجة تدخلك'];
+    const counts = { 'الكل': botLogs.length, 'WhatsApp AI': 0, 'Instagram AI': 0, 'Facebook AI': 0, 'المحاكي': 0, 'بحاجة تدخلك': 0 };
+    botLogs.forEach(l => {
+      const s = l.source || '';
+      if (counts[s] !== undefined) counts[s]++;
+      if (l.needs_human || l.handover_triggered) counts['بحاجة تدخلك']++;
+    });
+
     const filtered = botLogs.filter(l => {
       if (logSourceFilter === 'بحاجة تدخلك' && !(l.needs_human || l.handover_triggered)) return false;
       else if (logSourceFilter !== 'الكل' && logSourceFilter !== 'بحاجة تدخلك' && l.source !== logSourceFilter) return false;
-      return !logSearch || (l.user_message || '').toLowerCase().includes(logSearch.toLowerCase()) || (l.bot_reply || '').toLowerCase().includes(logSearch.toLowerCase()) || (l.customer_name || '').toLowerCase().includes(logSearch.toLowerCase());
+      const q = logSearch.trim().toLowerCase();
+      return !q || (l.user_message || '').toLowerCase().includes(q) || (l.bot_reply || '').toLowerCase().includes(q) || (l.customer_name || '').toLowerCase().includes(q) || String(l.session_id || '').toLowerCase().includes(q);
     });
 
-    container.innerHTML = `
-      <div class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 class="text-sm font-extrabold text-white">سجل محادثات إنستغرام + واتساب الموحّد</h3>
-            <p class="text-[11px] text-slate-400">تقدر توقّف البوت عن زبون معين بس تفوت تحكي معه، أو تنقل أي سؤال للـ FAQ</p>
+    // Build grouped threads ordered by latest message
+    const threadMap = new Map();
+    filtered.forEach(l => {
+      const sid = String(l.session_id || l.id || 'unknown');
+      if (!threadMap.has(sid)) {
+        threadMap.set(sid, {
+          session_id: sid,
+          customer_name: l.customer_name || 'زبون',
+          source: l.source || 'AI',
+          last_at: l.created_at || '',
+          last_msg: l.user_message || '',
+          last_reply: l.bot_reply || '',
+          urgent: false,
+          messages: []
+        });
+      }
+      const t = threadMap.get(sid);
+      t.messages.push(l);
+      if ((l.needs_human || l.handover_triggered) && !l.acknowledged) t.urgent = true;
+      if (!t.last_at || (l.created_at && l.created_at > t.last_at)) {
+        t.last_at = l.created_at;
+        t.last_msg = l.user_message || '';
+        t.last_reply = l.bot_reply || '';
+        t.customer_name = l.customer_name || t.customer_name;
+        t.source = l.source || t.source;
+      }
+    });
+    const threads = Array.from(threadMap.values()).sort((a, b) => new Date(b.last_at || 0) - new Date(a.last_at || 0));
+    if (threads.length && (!activeThreadId || !threadMap.has(activeThreadId))) {
+      activeThreadId = threads[0].session_id;
+    }
+    const activeThread = activeThreadId ? threadMap.get(activeThreadId) : null;
+    const isPhoneSid = (sid) => /^\+?9?6?3?0?9\d{8}$/.test(String(sid).replace(/[\s-]/g, ''));
+
+    let bodyHtml = '';
+    if (logViewMode === 'threads') {
+      const threadMsgs = activeThread
+        ? [...activeThread.messages].sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0))
+        : [];
+      const activePaused = activeThread ? Boolean(pausedUsers[activeThread.session_id]) : false;
+      const waDigits = activeThread && isPhoneSid(activeThread.session_id)
+        ? activeThread.session_id.replace(/\D/g, '').replace(/^0/, '963')
+        : '';
+
+      bodyHtml = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-[500px]">
+          <div class="lg:col-span-4 bg-[#0B0F17] border border-white/10 rounded-lg overflow-hidden flex flex-col max-h-[540px]">
+            <div class="px-3 py-2 border-b border-white/10 text-[11px] font-extrabold text-slate-300 flex items-center justify-between">
+              <span>المحادثات (${threads.length})</span>
+              <span class="text-[10px] text-slate-500">الأحدث أولاً</span>
+            </div>
+            <div class="flex-1 overflow-y-auto divide-y divide-white/5">
+              ${threads.map(t => {
+                const isSel = t.session_id === activeThreadId;
+                const isP = Boolean(pausedUsers[t.session_id]);
+                const dt = t.last_at ? new Date(t.last_at).toLocaleString('ar-SY', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '';
+                return `
+                  <button type="button" data-thid="${escHtml(t.session_id)}" class="log-thread-btn w-full text-right p-3 transition ${isSel ? 'bg-[#008FE5]/15 border-r-2 border-[#008FE5]' : 'hover:bg-white/[0.03]'}">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                      <span class="font-extrabold text-white text-xs truncate flex items-center gap-1.5">
+                        ${t.urgent ? '<span class="w-2 h-2 rounded-full bg-red-500 inline-block animate-pulse"></span>' : ''}
+                        <span>${escHtml(t.customer_name)}</span>
+                      </span>
+                      <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${sourceBadgeClass(t.source)}">${escHtml(t.source.replace(' AI', ''))}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-300 truncate">${escHtml(t.last_msg)}</p>
+                    <div class="flex items-center justify-between gap-2 mt-1 text-[10px] text-slate-500">
+                      <span class="truncate">${isP ? '⏸ البوت متوقف' : `🤖 ${escHtml((t.last_reply || '').slice(0, 26))}`}</span>
+                      <span class="shrink-0 tabular-nums">${escHtml(dt)}</span>
+                    </div>
+                  </button>
+                `;
+              }).join('') || '<p class="text-center text-xs text-slate-400 py-12">لا توجد محادثات بعد — اربط UChat بـ smart-function أو جرّب المحاكي.</p>'}
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <label class="inline-flex items-center gap-1.5 bg-[#0B0F17] border border-white/10 px-2.5 py-1.5 rounded cursor-pointer"><input id="logsAutoChk" type="checkbox" ${botSettings.logsAutoRefresh ? 'checked' : ''} class="accent-emerald-500" /><span class="text-slate-300 font-bold text-[11px]">تحديث تلقائي</span></label>
-            <button id="logsPullBtn" type="button" class="px-3 py-1.5 rounded-md bg-[#008FE5] text-white font-extrabold">تحديث الآن</button>
-            <button id="logsClearBtn" type="button" class="px-3 py-1.5 rounded-md bg-red-500/15 border border-red-500/30 text-red-400 font-bold">مسح المحلي</button>
+
+          <div class="lg:col-span-8 bg-[#0B0F17] border border-white/10 rounded-lg overflow-hidden flex flex-col max-h-[540px]">
+            ${activeThread ? `
+              <div class="px-4 py-3 bg-[#121824] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-extrabold text-white text-sm">${escHtml(activeThread.customer_name)}</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold ${sourceBadgeClass(activeThread.source)}">${escHtml(activeThread.source)}</span>
+                    ${activePaused ? '<span class="px-2 py-0.5 rounded bg-[#FFD600]/20 text-[#FFD600] text-[10px] font-extrabold">البوت متوقف له</span>' : '<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">رد AI فعّال</span>'}
+                  </div>
+                  <p class="text-[10px] text-slate-400 tabular-nums mt-0.5" dir="ltr">${escHtml(activeThread.session_id)} • ${activeThread.messages.length} رسالة</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  ${activeThread.urgent ? `<button id="ackThreadBtn" type="button" data-ackid="${escHtml(activeThread.session_id)}" class="px-2.5 py-1 rounded bg-red-500/20 border border-red-500/35 text-red-200 font-extrabold">تم الاستلام</button>` : ''}
+                  ${waDigits ? `<a target="_blank" rel="noopener noreferrer" href="https://wa.me/${escHtml(waDigits)}" class="px-2.5 py-1 rounded bg-[#25D366]/15 border border-[#25D366]/35 text-[#4ADE80] font-extrabold">فتح واتساب</a>` : ''}
+                  <button type="button" data-psid="${escHtml(activeThread.session_id)}" data-pname="${escHtml(activeThread.customer_name)}" data-psrc="${escHtml(activeThread.source)}" class="log-pause-btn px-2.5 py-1 rounded ${activePaused ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-200'} font-bold">${activePaused ? 'تشغيل البوت له' : 'إيقاف البوت له'}</button>
+                </div>
+              </div>
+              <div id="threadMsgsBox" class="flex-1 p-3.5 overflow-y-auto space-y-3 text-xs">
+                ${threadMsgs.map(m => {
+                  const dt = m.created_at ? new Date(m.created_at).toLocaleString('ar-SY', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '';
+                  const isU = Boolean(m.needs_human || m.handover_triggered);
+                  return `
+                    <div class="space-y-1.5">
+                      <div class="flex justify-start">
+                        <div class="max-w-[82%] bg-[#008FE5] text-white font-bold px-3 py-2 rounded-xl rounded-br-sm whitespace-pre-line leading-relaxed">
+                          ${escHtml(m.user_message)}
+                          <span class="block text-[9px] text-white/75 font-normal mt-1 tabular-nums">${escHtml(dt)}</span>
+                        </div>
+                      </div>
+                      <div class="flex justify-end">
+                        <div class="max-w-[84%] bg-[#121824] border ${isU ? 'border-red-500/45' : 'border-white/10'} text-slate-200 px-3 py-2 rounded-xl rounded-bl-sm space-y-1.5">
+                          <div class="flex items-center justify-between gap-2 text-[9px]">
+                            <span class="font-extrabold ${isU ? 'text-red-300' : 'text-emerald-400'}">${isU ? 'رد AI • 🚨 بحاجة تدخلك' : 'رد AI'}</span>
+                            <button type="button" data-teachq="${escHtml(m.user_message)}" class="log-teach-btn text-[#FFD600] hover:underline font-bold">صحّح للـ FAQ</button>
+                          </div>
+                          <p class="whitespace-pre-line leading-relaxed">${escHtml(m.bot_reply)}</p>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : '<div class="flex-1 flex items-center justify-center text-xs text-slate-400 p-8">اختر محادثة من القائمة لعرض رسائل الزبون وردود البوت كاملة.</div>'}
           </div>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap gap-1.5">${sources.map(s => `<button type="button" data-logsrc="${escHtml(s)}" class="log-src-btn px-2.5 py-1 rounded-md text-[11px] font-bold ${logSourceFilter === s ? (s === 'بحاجة تدخلك' ? 'bg-red-500 text-white' : 'bg-[#008FE5] text-white') : 'bg-[#0B0F17] text-slate-300 border border-white/10'}">${escHtml(s)}</button>`).join('')}</div>
-          <input id="logSearchInp" type="text" value="${escHtml(logSearch)}" placeholder="بحث..." class="px-3 py-1.5 rounded-md bg-[#0B0F17] border border-white/15 text-xs text-white min-w-[160px]" />
-        </div>
+      `;
+    } else {
+      bodyHtml = `
         <div class="space-y-2.5 max-h-[540px] overflow-y-auto">
           ${filtered.map(l => {
             const dt = l.created_at ? new Date(l.created_at).toLocaleString('ar-SY', { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' }) : '';
@@ -1479,7 +1646,7 @@ alter table public.ai_paused_users disable row level security;`;
               <div class="bg-[#0B0F17] border ${isUrgent && !l.acknowledged ? 'border-red-500/50' : 'border-white/10'} rounded-md p-3.5 space-y-2 text-xs">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-2">
-                    <span class="px-2 py-0.5 rounded bg-white/5 text-slate-300 text-[10px] font-bold">${escHtml(l.source || 'AI')}</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold ${sourceBadgeClass(l.source)}">${escHtml(l.source || 'AI')}</span>
                     <span class="font-extrabold text-white">${escHtml(l.customer_name || 'زبون')}</span>
                     ${isUrgent ? `<span class="px-2 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-extrabold">بحاجة تدخلك</span>` : ''}
                     ${isPaused ? `<span class="px-2 py-0.5 rounded bg-[#FFD600]/20 text-[#FFD600] text-[10px] font-extrabold">البوت متوقف لهالزبون</span>` : ''}
@@ -1496,22 +1663,58 @@ alter table public.ai_paused_users disable row level security;`;
             `;
           }).join('') || '<p class="text-center text-xs text-slate-400 py-8">لا توجد محادثات مسجلة بعد.</p>'}
         </div>
+      `;
+    }
+
+    container.innerHTML = `
+      <div class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-extrabold text-white">صندوق محادثات واتساب + إنستغرام الموحّد</h3>
+            <p class="text-[11px] text-slate-400">شوف كل رسالة بعتها الزبون وشو ردّ عليه الـ AI، ووقّف البوت عن أي زبون لما تفوت تحكي معه</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="flex rounded-md overflow-hidden border border-white/10 text-[11px] font-bold">
+              <button id="lvThreadsBtn" type="button" class="px-2.5 py-1 ${logViewMode === 'threads' ? 'bg-[#008FE5] text-white' : 'bg-[#0B0F17] text-slate-300'}">كمحادثات</button>
+              <button id="lvListBtn" type="button" class="px-2.5 py-1 ${logViewMode === 'list' ? 'bg-[#008FE5] text-white' : 'bg-[#0B0F17] text-slate-300'}">كل الرسائل</button>
+            </div>
+            <label class="inline-flex items-center gap-1.5 bg-[#0B0F17] border border-white/10 px-2.5 py-1.5 rounded cursor-pointer"><input id="logsAutoChk" type="checkbox" ${botSettings.logsAutoRefresh ? 'checked' : ''} class="accent-emerald-500" /><span class="text-slate-300 font-bold text-[11px]">تحديث تلقائي</span></label>
+            <button id="logsPullBtn" type="button" class="px-3 py-1.5 rounded-md bg-[#008FE5] text-white font-extrabold">تحديث الآن</button>
+            <button id="logsClearBtn" type="button" class="px-3 py-1.5 rounded-md bg-red-500/15 border border-red-500/30 text-red-400 font-bold">مسح المحلي</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5">${sources.map(s => `<button type="button" data-logsrc="${escHtml(s)}" class="log-src-btn px-2.5 py-1 rounded-md text-[11px] font-bold ${logSourceFilter === s ? (s === 'بحاجة تدخلك' ? 'bg-red-500 text-white' : 'bg-[#008FE5] text-white') : 'bg-[#0B0F17] text-slate-300 border border-white/10'}">${escHtml(s)} (${counts[s] || 0})</button>`).join('')}</div>
+          <input id="logSearchInp" type="text" value="${escHtml(logSearch)}" placeholder="بحث بالاسم أو الرقم أو النص..." class="px-3 py-1.5 rounded-md bg-[#0B0F17] border border-white/15 text-xs text-white min-w-[190px]" />
+        </div>
+        ${bodyHtml}
       </div>
     `;
 
-    document.getElementById('logsAutoChk').addEventListener('change', (e) => {
+    const msgBox = document.getElementById('threadMsgsBox');
+    if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+
+    document.getElementById('lvThreadsBtn')?.addEventListener('click', () => { logViewMode = 'threads'; renderLogsSubTab(container); });
+    document.getElementById('lvListBtn')?.addEventListener('click', () => { logViewMode = 'list'; renderLogsSubTab(container); });
+    document.getElementById('logsAutoChk')?.addEventListener('change', (e) => {
       botSettings.logsAutoRefresh = e.target.checked; save(STORAGE_BOT_SETTINGS, botSettings);
       startOrStopAutoRefresh(); notify(e.target.checked ? 'تم تفعيل التحديث التلقائي كل 8 ثوانٍ' : 'تم إيقاف التحديث التلقائي');
     });
-    document.getElementById('logsPullBtn').addEventListener('click', () => pullFromSupabase(false));
-    document.getElementById('logsClearBtn').addEventListener('click', () => { botLogs = []; save(STORAGE_BOT_LOGS, botLogs); notify('تم مسح السجل المحلي'); renderBotSection(); });
-    document.getElementById('logSearchInp').addEventListener('input', (e) => { logSearch = e.target.value; renderLogsSubTab(container); });
+    document.getElementById('logsPullBtn')?.addEventListener('click', () => pullFromSupabase(false));
+    document.getElementById('logsClearBtn')?.addEventListener('click', () => { botLogs = []; activeThreadId = ''; save(STORAGE_BOT_LOGS, botLogs); notify('تم مسح السجل المحلي'); renderBotSection(); });
+    document.getElementById('logSearchInp')?.addEventListener('input', (e) => { logSearch = e.target.value; renderLogsSubTab(container); });
     container.querySelectorAll('.log-src-btn').forEach(b => b.addEventListener('click', () => { logSourceFilter = b.dataset.logsrc; renderLogsSubTab(container); }));
+    container.querySelectorAll('.log-thread-btn').forEach(b => b.addEventListener('click', () => { activeThreadId = b.dataset.thid; renderLogsSubTab(container); }));
+    document.getElementById('ackThreadBtn')?.addEventListener('click', (e) => {
+      acknowledgeSession(e.currentTarget.dataset.ackid);
+      notify('تم تعليم المحادثة كمستلمة');
+      renderBotSection();
+    });
     container.querySelectorAll('.log-pause-btn').forEach(b => b.addEventListener('click', () => togglePauseCustomer(b.dataset.psid, b.dataset.pname, b.dataset.psrc)));
     container.querySelectorAll('.log-teach-btn').forEach(b => b.addEventListener('click', () => { prefillFaqQ = b.dataset.teachq || ''; editFaqId = ''; subTab = 'faqs'; renderBotSection(); notify('تم نقل السؤال لقسم FAQ — اكتب جوابك واضغط إضافة'); }));
   }
 
-  function renderOrdersSubTab(container) {
+    function renderOrdersSubTab(container) {
     container.innerHTML = `
       <div class="bg-[#121824] border border-white/10 rounded-lg p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1564,17 +1767,17 @@ alter table public.ai_paused_users disable row level security;`;
   function bindTopEvents() {
     document.getElementById('goUrgentLogsBtn')?.addEventListener('click', () => { logSourceFilter = 'بحاجة تدخلك'; subTab = 'logs'; renderBotSection(); });
     document.getElementById('ackAllUrgentBtn')?.addEventListener('click', () => {
-      botLogs.forEach(l => { if (l.needs_human || l.handover_triggered) l.acknowledged = true; });
-      save(STORAGE_BOT_LOGS, botLogs); notify('تم تعليم التنبيهات كمستلمة'); renderBotSection();
+      acknowledgeSession('');
+      notify('تم تعليم التنبيهات كمستلمة (محلياً وفي Supabase)'); renderBotSection();
     });
     document.getElementById('botToggleMaster')?.addEventListener('click', () => {
       botSettings.enabled = !botSettings.enabled; save(STORAGE_BOT_SETTINGS, botSettings);
       notify(botSettings.enabled ? 'تم تشغيل البوت' : 'تم إيقاف البوت'); renderBotSection();
     });
-    document.querySelectorAll('.bot-sub-btn').forEach(b => b.addEventListener('click', () => { subTab = b.dataset.botsub; renderBotSection(); }));
+    document.querySelectorAll('.bot-sub-btn').forEach(b => b.addEventListener('click', () => { subTab = b.dataset.botsub; renderBotSection(); if (subTab === 'logs' && sbConfig.key && Date.now() - lastPullTs > 5000) pullFromSupabase(true); }));
     document.getElementById('botExportJsonBtn')?.addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(buildExportPayload(), null, 2)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'kop-ai-bot-v8-config.json'; a.click();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'kop-ai-bot-v8.1-config.json'; a.click();
       notify('تم تنزيل ملف JSON');
     });
     document.getElementById('botCopyJsonBtn')?.addEventListener('click', async () => {
